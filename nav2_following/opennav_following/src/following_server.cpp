@@ -18,11 +18,8 @@
 #include "opennav_docking_core/docking_exceptions.hpp"
 #include "opennav_following/following_server.hpp"
 #include "nav2_util/geometry_utils.hpp"
-<<<<<<< HEAD
 #include "nav2_util/robot_utils.hpp"
-=======
 #include "nav2_ros_common/validate_messages.hpp"
->>>>>>> 5cc04dc (add missing validation checks (#6898))
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2/utils.hpp"
 

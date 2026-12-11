@@ -152,16 +152,12 @@ void KeepoutFilter::maskCallback(
     throw std::runtime_error{"Failed to lock node"};
   }
 
-<<<<<<< HEAD
-  if (!filter_mask_) {
-=======
   if (!nav2::validateMsg(*msg)) {
     RCLCPP_ERROR(logger_, "KeepoutFilter: Received malformed filter mask. Rejecting.");
     return;
   }
 
-  if (!filter_mask_costmap_) {
->>>>>>> 5cc04dc (add missing validation checks (#6898))
+  if (!filter_mask_) {
     RCLCPP_INFO(
       logger_,
       "KeepoutFilter: Received filter mask from %s topic.", mask_topic_.c_str());

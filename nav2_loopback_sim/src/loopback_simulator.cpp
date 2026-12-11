@@ -23,13 +23,7 @@
 #include <tuple>
 #include <chrono>
 
-<<<<<<< HEAD
-=======
-
 #include "nav2_ros_common/validate_messages.hpp"
-#include "nav2_ros_common/transform_manager.hpp"
-
->>>>>>> 5cc04dc (add missing validation checks (#6898))
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 using namespace std::chrono_literals;

@@ -19,12 +19,8 @@
 #include <exception>
 
 #include "nav2_ros_common/node_utils.hpp"
-<<<<<<< HEAD
 #include "nav2_ros_common/tf2_factories.hpp"
-=======
-#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_ros_common/validate_messages.hpp"
->>>>>>> 5cc04dc (add missing validation checks (#6898))
 
 #include "nav2_collision_monitor/polygon_utils.hpp"
 

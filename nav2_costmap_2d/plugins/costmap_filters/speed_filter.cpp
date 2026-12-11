@@ -43,12 +43,7 @@
 #include <memory>
 #include <string>
 
-<<<<<<< HEAD
-=======
-
 #include "nav2_ros_common/validate_messages.hpp"
-#include "nav2_ros_common/transform_manager.hpp"
->>>>>>> 5cc04dc (add missing validation checks (#6898))
 #include "nav2_costmap_2d/costmap_filters/filter_values.hpp"
 #include "nav2_util/occ_grid_utils.hpp"
 
