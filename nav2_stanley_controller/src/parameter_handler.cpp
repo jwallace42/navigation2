@@ -1,0 +1,150 @@
+// Copyright (c) 2026 Joshua Wallace
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#include <cmath>
+#include <string>
+#include <vector>
+
+#include "nav2_stanley_controller/parameter_handler.hpp"
+
+namespace nav2_stanley_controller
+{
+
+using rcl_interfaces::msg::ParameterType;
+
+ParameterHandler::ParameterHandler(
+  const nav2::LifecycleNode::SharedPtr & node, const std::string & plugin_name,
+  const rclcpp::Logger & logger)
+: nav2_util::ParameterHandler<Parameters>(node, logger), plugin_name_(plugin_name)
+{
+  params_.k = node->declare_or_get_parameter(
+    plugin_name_ + ".k", 1.0);
+  params_.k_soft = node->declare_or_get_parameter(
+    plugin_name_ + ".k_soft", 1.0);
+  params_.k_heading = node->declare_or_get_parameter(
+    plugin_name_ + ".k_heading", 1.0);
+  params_.max_speed = node->declare_or_get_parameter(
+    plugin_name_ + ".max_speed", 0.5);
+  params_.min_speed = node->declare_or_get_parameter(
+    plugin_name_ + ".min_speed", 0.1);
+  params_.max_accel = node->declare_or_get_parameter(
+    plugin_name_ + ".max_accel", 1.0);
+  params_.max_decel = node->declare_or_get_parameter(
+    plugin_name_ + ".max_decel", 1.0);
+  params_.max_steering_angle = node->declare_or_get_parameter(
+    plugin_name_ + ".max_steering_angle", 0.9);
+  params_.max_angle_rate = node->declare_or_get_parameter(
+    plugin_name_ + ".max_angle_rate", 0.5);
+  params_.period = node->declare_or_get_parameter(
+    plugin_name_ + ".period", 0.05);
+  params_.max_cross_track_error = node->declare_or_get_parameter(
+    plugin_name_ + ".max_cross_track_error", 0.5);
+  params_.wheelbase = node->declare_or_get_parameter(
+    plugin_name_ + ".wheelbase", 1.1);
+  params_.base_frame = node->declare_or_get_parameter(
+    plugin_name_ + ".base_frame", std::string("base_link"));
+  params_.left_steering_frame = node->declare_or_get_parameter(
+    plugin_name_ + ".left_steering_frame", std::string("front_left_steering_link"));
+  params_.right_steering_frame = node->declare_or_get_parameter(
+    plugin_name_ + ".right_steering_frame", std::string("front_right_steering_link"));
+}
+
+rcl_interfaces::msg::SetParametersResult ParameterHandler::validateParameterUpdatesCallback(
+  const std::vector<rclcpp::Parameter> & parameters)
+{
+  rcl_interfaces::msg::SetParametersResult result;
+  result.successful = true;
+  for (const auto & parameter : parameters) {
+    const auto & param_type = parameter.get_type();
+    const auto & param_name = parameter.get_name();
+    if (param_name.find(plugin_name_ + ".") != 0) {
+      continue;
+    }
+    if (param_type == ParameterType::PARAMETER_DOUBLE) {
+      const double value = parameter.as_double();
+      if (!std::isfinite(value) || value < 0.0) {
+        result.reason = param_name + " must be finite and >= 0";
+      } else if (value == 0.0 &&
+        (param_name == plugin_name_ + ".wheelbase" || param_name == plugin_name_ + ".period" ||
+        param_name == plugin_name_ + ".max_decel" ||
+        param_name == plugin_name_ + ".max_cross_track_error"))
+      {
+        result.reason = param_name + " must be > 0";
+      } else if (value >= M_PI_2 && param_name == plugin_name_ + ".max_steering_angle") {
+        result.reason = param_name + " must be less than pi/2";
+      }
+    } else if (param_type == ParameterType::PARAMETER_STRING) {
+      if (parameter.as_string().empty()) {
+        result.reason = param_name + " must not be empty";
+      }
+    }
+    if (!result.reason.empty()) {
+      RCLCPP_WARN(logger_, "Rejecting parameter update: %s", result.reason.c_str());
+      result.successful = false;
+      break;
+    }
+  }
+  return result;
+}
+
+void ParameterHandler::updateParametersCallback(
+  const std::vector<rclcpp::Parameter> & parameters)
+{
+  std::lock_guard<std::mutex> lock_reinit(mutex_);
+
+  for (const auto & parameter : parameters) {
+    const auto & param_type = parameter.get_type();
+    const auto & param_name = parameter.get_name();
+    if (param_name.find(plugin_name_ + ".") != 0) {
+      continue;
+    }
+    if (param_type == ParameterType::PARAMETER_DOUBLE) {
+      if (param_name == plugin_name_ + ".k") {
+        params_.k = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".k_soft") {
+        params_.k_soft = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".k_heading") {
+        params_.k_heading = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".max_speed") {
+        params_.max_speed = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".min_speed") {
+        params_.min_speed = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".max_accel") {
+        params_.max_accel = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".max_decel") {
+        params_.max_decel = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".max_steering_angle") {
+        params_.max_steering_angle = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".max_angle_rate") {
+        params_.max_angle_rate = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".period") {
+        params_.period = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".max_cross_track_error") {
+        params_.max_cross_track_error = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".wheelbase") {
+        params_.wheelbase = parameter.as_double();
+      }
+    } else if (param_type == ParameterType::PARAMETER_STRING) {
+      if (param_name == plugin_name_ + ".base_frame") {
+        params_.base_frame = parameter.as_string();
+      } else if (param_name == plugin_name_ + ".left_steering_frame") {
+        params_.left_steering_frame = parameter.as_string();
+      } else if (param_name == plugin_name_ + ".right_steering_frame") {
+        params_.right_steering_frame = parameter.as_string();
+      }
+    }
+  }
+}
+
+}  // namespace nav2_stanley_controller
