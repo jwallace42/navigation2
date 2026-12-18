@@ -28,12 +28,16 @@ ParameterHandler::ParameterHandler(
   const rclcpp::Logger & logger)
 : nav2_util::ParameterHandler<Parameters>(node, logger), plugin_name_(plugin_name)
 {
-  params_.k = node->declare_or_get_parameter(
-    plugin_name_ + ".k", 1.0);
-  params_.k_soft = node->declare_or_get_parameter(
-    plugin_name_ + ".k_soft", 1.0);
-  params_.k_heading = node->declare_or_get_parameter(
-    plugin_name_ + ".k_heading", 1.0);
+  params_.crosstrack_gain = node->declare_or_get_parameter(
+    plugin_name_ + ".crosstrack_gain", 1.0);
+  params_.softening_constant = node->declare_or_get_parameter(
+    plugin_name_ + ".softening_constant", 1.0);
+  params_.heading_gain = node->declare_or_get_parameter(
+    plugin_name_ + ".heading_gain", 1.0);
+  params_.crosstrack_gain_reverse = node->declare_or_get_parameter(
+    plugin_name_ + ".crosstrack_gain_reverse", 0.5);
+  params_.heading_gain_reverse = node->declare_or_get_parameter(
+    plugin_name_ + ".heading_gain_reverse", 1.0);
   params_.max_speed = node->declare_or_get_parameter(
     plugin_name_ + ".max_speed", 0.5);
   params_.min_speed = node->declare_or_get_parameter(
@@ -50,6 +54,10 @@ ParameterHandler::ParameterHandler(
     plugin_name_ + ".period", 0.05);
   params_.max_cross_track_error = node->declare_or_get_parameter(
     plugin_name_ + ".max_cross_track_error", 0.5);
+  params_.max_dist_past_end = node->declare_or_get_parameter(
+    plugin_name_ + ".max_dist_past_end", 0.25);
+  params_.lookahead_time = node->declare_or_get_parameter(
+    plugin_name_ + ".lookahead_time", 1.0);
   params_.wheelbase = node->declare_or_get_parameter(
     plugin_name_ + ".wheelbase", 1.1);
   params_.base_frame = node->declare_or_get_parameter(
@@ -73,13 +81,13 @@ rcl_interfaces::msg::SetParametersResult ParameterHandler::validateParameterUpda
     }
     if (param_type == ParameterType::PARAMETER_DOUBLE) {
       const double value = parameter.as_double();
+      const bool must_be_positive =
+        param_name == plugin_name_ + ".wheelbase" || param_name == plugin_name_ + ".period" ||
+        param_name == plugin_name_ + ".max_decel" ||
+        param_name == plugin_name_ + ".max_cross_track_error";
       if (!std::isfinite(value) || value < 0.0) {
         result.reason = param_name + " must be finite and >= 0";
-      } else if (value == 0.0 &&
-        (param_name == plugin_name_ + ".wheelbase" || param_name == plugin_name_ + ".period" ||
-        param_name == plugin_name_ + ".max_decel" ||
-        param_name == plugin_name_ + ".max_cross_track_error"))
-      {
+      } else if (value == 0.0 && must_be_positive) {
         result.reason = param_name + " must be > 0";
       } else if (value >= M_PI_2 && param_name == plugin_name_ + ".max_steering_angle") {
         result.reason = param_name + " must be less than pi/2";
@@ -110,12 +118,16 @@ void ParameterHandler::updateParametersCallback(
       continue;
     }
     if (param_type == ParameterType::PARAMETER_DOUBLE) {
-      if (param_name == plugin_name_ + ".k") {
-        params_.k = parameter.as_double();
-      } else if (param_name == plugin_name_ + ".k_soft") {
-        params_.k_soft = parameter.as_double();
-      } else if (param_name == plugin_name_ + ".k_heading") {
-        params_.k_heading = parameter.as_double();
+      if (param_name == plugin_name_ + ".crosstrack_gain") {
+        params_.crosstrack_gain = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".softening_constant") {
+        params_.softening_constant = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".heading_gain") {
+        params_.heading_gain = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".crosstrack_gain_reverse") {
+        params_.crosstrack_gain_reverse = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".heading_gain_reverse") {
+        params_.heading_gain_reverse = parameter.as_double();
       } else if (param_name == plugin_name_ + ".max_speed") {
         params_.max_speed = parameter.as_double();
       } else if (param_name == plugin_name_ + ".min_speed") {
@@ -132,6 +144,10 @@ void ParameterHandler::updateParametersCallback(
         params_.period = parameter.as_double();
       } else if (param_name == plugin_name_ + ".max_cross_track_error") {
         params_.max_cross_track_error = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".max_dist_past_end") {
+        params_.max_dist_past_end = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".lookahead_time") {
+        params_.lookahead_time = parameter.as_double();
       } else if (param_name == plugin_name_ + ".wheelbase") {
         params_.wheelbase = parameter.as_double();
       }

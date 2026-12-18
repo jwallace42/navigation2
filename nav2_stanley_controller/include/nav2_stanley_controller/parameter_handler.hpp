@@ -26,9 +26,11 @@ namespace nav2_stanley_controller
 
 struct Parameters
 {
-  double k;            // cross track gain, 1/s
-  double k_soft;       // m/s, keeps the correction gentle at low speed
-  double k_heading;    // heading error gain
+  double crosstrack_gain;            // cross track gain, 1/s
+  double softening_constant;       // m/s, keeps the correction gentle at low speed
+  double heading_gain;    // heading error gain
+  double crosstrack_gain_reverse;    // cross track gain when driving backwards, 1/s
+  double heading_gain_reverse;    // heading error gain when driving backwards
   double max_speed;    // m/s
   double min_speed;    // m/s, floor for the slowdown on approach to the goal
   double max_accel;    // m/s^2, how fast the controller lets the speed command rise
@@ -37,6 +39,8 @@ struct Parameters
   double max_angle_rate;    // rad/s, how fast the controller lets the steering angle move
   double period;    // s between runs, so how far the angle may move per run
   double max_cross_track_error;    // m, from the front axle to the path, before failing
+  double max_dist_past_end;    // m, how far the robot may overshoot the path before failing
+  double lookahead_time;    // s, how far ahead to simulate the trajectory
   double wheelbase;    // rear axle to front axle, m
   std::string base_frame;
   std::string left_steering_frame;

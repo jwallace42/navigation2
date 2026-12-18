@@ -5,11 +5,13 @@ find_package(ament_cmake REQUIRED)
 find_package(angles REQUIRED)
 find_package(nav2_common REQUIRED)
 find_package(nav2_core REQUIRED)
+find_package(nav2_costmap_2d REQUIRED)
 find_package(nav2_ros_common REQUIRED)
 find_package(nav2_util REQUIRED)
 find_package(pluginlib REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
+find_package(visualization_msgs REQUIRED)
 
 nav2_package()
 
@@ -27,11 +29,13 @@ target_include_directories(${library_name}
 target_link_libraries(${library_name} PUBLIC
   angles::angles
   nav2_core::nav2_core
+  nav2_costmap_2d::nav2_costmap_2d_core
   nav2_ros_common::nav2_ros_common
   nav2_util::nav2_util_core
   pluginlib::pluginlib
   tf2::tf2
   tf2_geometry_msgs::tf2_geometry_msgs
+  ${visualization_msgs_TARGETS}
 )
 
 install(TARGETS ${library_name}
@@ -55,11 +59,13 @@ endif()
 ament_export_dependencies(
   angles
   nav2_core
+  nav2_costmap_2d
   nav2_ros_common
   nav2_util
   pluginlib
   tf2
   tf2_geometry_msgs
+  visualization_msgs
 )
 ament_export_targets(${library_name})
 
