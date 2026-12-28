@@ -20,6 +20,9 @@ set(library_name nav2_stanley_controller)
 add_library(${library_name} SHARED
   src/parameter_handler.cpp
   src/stanley_controller.cpp
+  src/stanley_controller_plugin.cpp
+  src/utils.cpp
+  src/visualization.cpp
 )
 target_include_directories(${library_name}
   PUBLIC

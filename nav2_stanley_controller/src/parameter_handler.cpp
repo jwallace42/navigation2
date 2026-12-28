@@ -38,6 +38,22 @@ ParameterHandler::ParameterHandler(
     plugin_name_ + ".crosstrack_gain_reverse", 0.5);
   params_.heading_gain_reverse = node->declare_or_get_parameter(
     plugin_name_ + ".heading_gain_reverse", 1.0);
+  params_.curvature_gain_reverse = node->declare_or_get_parameter(
+    plugin_name_ + ".curvature_gain_reverse", 1.0);
+  params_.curvature_preview_time = node->declare_or_get_parameter(
+    plugin_name_ + ".curvature_preview_time", 0.0);
+  params_.curvature_window = node->declare_or_get_parameter(
+    plugin_name_ + ".curvature_window", 0.5);
+  params_.use_curvature_speed_scaling = node->declare_or_get_parameter(
+    plugin_name_ + ".use_curvature_speed_scaling", true);
+  params_.use_predictive_slowdown = node->declare_or_get_parameter(
+    plugin_name_ + ".use_predictive_slowdown", true);
+  params_.max_lateral_accel = node->declare_or_get_parameter(
+    plugin_name_ + ".max_lateral_accel", 1.0);
+  params_.steering_error_slowdown_start = node->declare_or_get_parameter(
+    plugin_name_ + ".steering_error_slowdown_start", 0.2);
+  params_.steering_error_slowdown_end = node->declare_or_get_parameter(
+    plugin_name_ + ".steering_error_slowdown_end", 0.5);
   params_.max_speed = node->declare_or_get_parameter(
     plugin_name_ + ".max_speed", 0.5);
   params_.min_speed = node->declare_or_get_parameter(
@@ -45,11 +61,17 @@ ParameterHandler::ParameterHandler(
   params_.max_accel = node->declare_or_get_parameter(
     plugin_name_ + ".max_accel", 1.0);
   params_.max_decel = node->declare_or_get_parameter(
-    plugin_name_ + ".max_decel", 1.0);
+    plugin_name_ + ".max_decel", 1.5);
+  params_.planned_decel = node->declare_or_get_parameter(
+    plugin_name_ + ".planned_decel", 1.0);
+  params_.max_total_accel = node->declare_or_get_parameter(
+    plugin_name_ + ".max_total_accel", 1.5);
   params_.max_steering_angle = node->declare_or_get_parameter(
     plugin_name_ + ".max_steering_angle", 0.9);
   params_.max_angle_rate = node->declare_or_get_parameter(
     plugin_name_ + ".max_angle_rate", 0.5);
+  params_.max_steering_lead = node->declare_or_get_parameter(
+    plugin_name_ + ".max_steering_lead", 0.2);
   params_.period = node->declare_or_get_parameter(
     plugin_name_ + ".period", 0.05);
   params_.max_cross_track_error = node->declare_or_get_parameter(
@@ -84,6 +106,8 @@ rcl_interfaces::msg::SetParametersResult ParameterHandler::validateParameterUpda
       const bool must_be_positive =
         param_name == plugin_name_ + ".wheelbase" || param_name == plugin_name_ + ".period" ||
         param_name == plugin_name_ + ".max_decel" ||
+        param_name == plugin_name_ + ".planned_decel" ||
+        param_name == plugin_name_ + ".max_lateral_accel" ||
         param_name == plugin_name_ + ".max_cross_track_error";
       if (!std::isfinite(value) || value < 0.0) {
         result.reason = param_name + " must be finite and >= 0";
@@ -128,18 +152,36 @@ void ParameterHandler::updateParametersCallback(
         params_.crosstrack_gain_reverse = parameter.as_double();
       } else if (param_name == plugin_name_ + ".heading_gain_reverse") {
         params_.heading_gain_reverse = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".curvature_gain_reverse") {
+        params_.curvature_gain_reverse = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".curvature_preview_time") {
+        params_.curvature_preview_time = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".curvature_window") {
+        params_.curvature_window = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".max_lateral_accel") {
+        params_.max_lateral_accel = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".steering_error_slowdown_start") {
+        params_.steering_error_slowdown_start = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".steering_error_slowdown_end") {
+        params_.steering_error_slowdown_end = parameter.as_double();
       } else if (param_name == plugin_name_ + ".max_speed") {
         params_.max_speed = parameter.as_double();
       } else if (param_name == plugin_name_ + ".min_speed") {
         params_.min_speed = parameter.as_double();
       } else if (param_name == plugin_name_ + ".max_accel") {
         params_.max_accel = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".max_total_accel") {
+        params_.max_total_accel = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".planned_decel") {
+        params_.planned_decel = parameter.as_double();
       } else if (param_name == plugin_name_ + ".max_decel") {
         params_.max_decel = parameter.as_double();
       } else if (param_name == plugin_name_ + ".max_steering_angle") {
         params_.max_steering_angle = parameter.as_double();
       } else if (param_name == plugin_name_ + ".max_angle_rate") {
         params_.max_angle_rate = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".max_steering_lead") {
+        params_.max_steering_lead = parameter.as_double();
       } else if (param_name == plugin_name_ + ".period") {
         params_.period = parameter.as_double();
       } else if (param_name == plugin_name_ + ".max_cross_track_error") {
@@ -150,6 +192,12 @@ void ParameterHandler::updateParametersCallback(
         params_.lookahead_time = parameter.as_double();
       } else if (param_name == plugin_name_ + ".wheelbase") {
         params_.wheelbase = parameter.as_double();
+      }
+    } else if (param_type == ParameterType::PARAMETER_BOOL) {
+      if (param_name == plugin_name_ + ".use_curvature_speed_scaling") {
+        params_.use_curvature_speed_scaling = parameter.as_bool();
+      } else if (param_name == plugin_name_ + ".use_predictive_slowdown") {
+        params_.use_predictive_slowdown = parameter.as_bool();
       }
     } else if (param_type == ParameterType::PARAMETER_STRING) {
       if (param_name == plugin_name_ + ".base_frame") {

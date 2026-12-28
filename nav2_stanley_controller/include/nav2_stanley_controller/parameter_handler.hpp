@@ -31,12 +31,23 @@ struct Parameters
   double heading_gain;    // heading error gain
   double crosstrack_gain_reverse;    // cross track gain when driving backwards, 1/s
   double heading_gain_reverse;    // heading error gain when driving backwards
+  double curvature_gain_reverse;    // weight of the curvature feedforward when reversing
+  double curvature_preview_time;    // s, how far ahead the feedforward reads the curvature
+  double curvature_window;    // m of path over which the curvature is measured
+  bool use_curvature_speed_scaling;    // slow down for the curves ahead
+  double max_lateral_accel;    // m/s^2, limits the speed in curves
+  double steering_error_slowdown_start;    // rad of steering error where slowing down begins
+  double steering_error_slowdown_end;    // rad of steering error where min_speed is reached
   double max_speed;    // m/s
   double min_speed;    // m/s, floor for the slowdown on approach to the goal
   double max_accel;    // m/s^2, how fast the controller lets the speed command rise
   double max_decel;    // m/s^2, how fast it lets it fall
+  double max_total_accel;    // m/s^2, braking and cornering together, 0 is no limit
+  bool use_predictive_slowdown;    // slow for the steering errors the prediction expects
+  double planned_decel;    // m/s^2, the braking assumed when slowing down ahead of time
   double max_steering_angle;    // rad
   double max_angle_rate;    // rad/s, how fast the controller lets the steering angle move
+  double max_steering_lead;    // rad, how far the command may run ahead of the wheels
   double period;    // s between runs, so how far the angle may move per run
   double max_cross_track_error;    // m, from the front axle to the path, before failing
   double max_dist_past_end;    // m, how far the robot may overshoot the path before failing
