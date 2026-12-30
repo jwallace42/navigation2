@@ -67,6 +67,7 @@ ParameterHandler::ParameterHandler(
     plugin_name_ + ".steering_error_slowdown_end", 0.5);
   params_.max_speed = node->declare_or_get_parameter(
     plugin_name_ + ".max_speed", 0.5);
+  params_.base_max_speed = params_.max_speed;
   params_.min_speed = node->declare_or_get_parameter(
     plugin_name_ + ".min_speed", 0.1);
   params_.max_accel = node->declare_or_get_parameter(
@@ -177,6 +178,7 @@ void ParameterHandler::updateParametersCallback(
         params_.steering_error_slowdown_end = parameter.as_double();
       } else if (param_name == plugin_name_ + ".max_speed") {
         params_.max_speed = parameter.as_double();
+        params_.base_max_speed = params_.max_speed;
       } else if (param_name == plugin_name_ + ".min_speed") {
         params_.min_speed = parameter.as_double();
       } else if (param_name == plugin_name_ + ".max_accel") {

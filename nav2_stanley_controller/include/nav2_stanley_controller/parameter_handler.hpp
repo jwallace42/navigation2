@@ -41,6 +41,7 @@ struct Parameters
   double steering_error_slowdown_start;    // rad of steering error where slowing down begins
   double steering_error_slowdown_end;    // rad of steering error where min_speed is reached
   double max_speed;    // m/s
+  double base_max_speed;    // m/s, max_speed when there is no speed limit
   double min_speed;    // m/s, floor for the slowdown on approach to the goal
   double max_accel;    // m/s^2, how fast the controller lets the speed command rise
   double max_decel;    // m/s^2, how fast it lets it fall

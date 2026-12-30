@@ -29,6 +29,7 @@
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "angles/angles.h"
 #include "nav2_costmap_2d/cost_values.hpp"
+#include "nav2_costmap_2d/costmap_filters/filter_values.hpp"
 
 namespace nav2_stanley_controller
 {
@@ -143,10 +144,20 @@ geometry_msgs::msg::TwistStamped StanleyController::computeVelocityCommands(
   return fromVelocityType(command);
 }
 
-void StanleyController::setSpeedLimit(
-  const double & /*speed_limit*/, const bool & /*percentage*/)
+void StanleyController::setSpeedLimit(const double & speed_limit, const bool & percentage)
 {
-  // todo: implement
+  std::lock_guard<std::mutex> param_lock(param_handler_->getMutex());
+
+  if (speed_limit == nav2_costmap_2d::NO_SPEED_LIMIT) {
+    params_->max_speed = params_->base_max_speed;
+  } else if (percentage) {
+    params_->max_speed = params_->base_max_speed * speed_limit / 100.0;
+  } else {
+    params_->max_speed = speed_limit;
+  }
+
+  // speed limit only can reduce the base max speed
+  params_->max_speed = std::min(params_->max_speed, params_->base_max_speed);
 }
 
 }  // namespace nav2_stanley_controller
