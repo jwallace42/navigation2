@@ -29,29 +29,30 @@ namespace nav2_stanley_controller
 using CollisionChecker =
   nav2_costmap_2d::FootprintCollisionChecker<nav2_costmap_2d::Costmap2D *>;
 
-// Where to ramp from: the last command sent, or what the vehicle is doing after a pause
+// Determine the prevous command to use as a reference
 Command startingCommand(
   const std::optional<SentCommand> & last_sent, const rclcpp::Time & stamp,
   const VehicleState & state, const Parameters & params);
 
-// The Stanley law, without any limits
+// Applies the Stanley control law to compute the desired steering angle
 float computeSteeringAngle(
   const Pose & pose, const Velocity & vel, const Nearest & nearest, float curvature,
   bool going_forward, const Parameters & params);
 
+// Applies constraints to the steering angle
 float applySteeringAngleConstraints(
   float desired_steering_angle, float last_command, const Parameters & params);
 
-// Slow down for the end of the path, within min_speed and max_speed, negative in reverse
+// Slow down when approaching the goal
 float applyGoalSlowdown(
   float remaining, float speed_limit, bool going_forward, const Parameters & params);
 
-// The speed to command: within the limit, slowing for the end of the path, ramped from the last
+// Applies a collection of speed constraints
 float applySpeedConstraints(
   float speed_limit, float remaining, float last_speed, bool going_forward,
   const Parameters & params);
 
-// The highest speed to drive with the wheels this far from where they should be
+// Limit the speed as function of the steering error
 float steeringErrorSpeedLimit(float steering_error, const Parameters & params);
 
 // Lower the speeds of a profile so that each is reached by braking in time
@@ -62,32 +63,36 @@ void planBraking(
 float previewCurvature(
   const Path & path, const Nearest & nearest, float speed, const Parameters & params);
 
-// The angle to command, held to what the wheels can do, and how far off they are now
-Steering limitSteering(
+// Compute the steering angle error
+float steeringError(float desired_angle, float measured_angle, const Parameters & params);
+
+// Limit the steering angle
+float limitSteering(
   float desired_angle, float measured_angle, float last_angle, const Parameters & params);
 
-// The command for one control period, empty if past the end of the path by max_dist_past_end
-std::optional<VelocityCommand> computeCommand(
+// Compute the next state of the vehicle
+std::optional<VehicleState> computeNextState(
   const VehicleState & state, const Command & last, const Path & path,
   const SpeedProfile & path_profile, bool going_forward, const Parameters & params,
-  std::optional<float> speed_cap = std::nullopt);
+  float speed_cap);
 
-// Roll the commands forward over lookahead_time, empty if there is no first command
-std::optional<Trajectory> computeTrajectory(
+// Roll the commands forward over a lookahead_time
+std::optional<Trajectory> rollout(
   VehicleState state, Command last, const Path & path, const SpeedProfile & path_profile,
-  bool going_forward, const Parameters & params, const std::optional<SpeedProfile> & prediction_profile);
+  bool going_forward, const Parameters & params,
+  const SpeedProfile & trajectory_profile);
 
-// The speeds a trajectory shows are needed, early enough to brake for them
-SpeedProfile computeSpeedProfile(const Trajectory & trajectory, const Parameters & params);
+// The speeds profile for a trajectory
+SpeedProfile trajectorySpeedProfile(const Trajectory & trajectory, const Parameters & params);
 
-// The trajectory to drive, with the slowdown planned ahead if that is enabled
-std::optional<Trajectory> predict(
+// The trajectory to execute
+std::optional<Trajectory> planTrajectory(
   const VehicleState & state, const Command & last, const Path & path, bool going_forward,
-  const Parameters & params);
+  const Parameters & params, const ObstacleMap & obstacles);
 
-// Index of the first pose at which the robot would collide, or empty
+// Index of the first state in collision
 std::optional<std::size_t> findCollision(
-  const std::vector<Pose> & poses, CollisionChecker & checker,
+  const Trajectory & trajectory, CollisionChecker & checker,
   const std::vector<geometry_msgs::msg::Point> & footprint);
 
 }  // namespace nav2_stanley_controller

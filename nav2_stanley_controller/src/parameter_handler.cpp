@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -46,8 +47,18 @@ ParameterHandler::ParameterHandler(
     plugin_name_ + ".curvature_window", 0.5);
   params_.use_curvature_speed_scaling = node->declare_or_get_parameter(
     plugin_name_ + ".use_curvature_speed_scaling", true);
-  params_.use_predictive_slowdown = node->declare_or_get_parameter(
-    plugin_name_ + ".use_predictive_slowdown", true);
+  const auto obstacle_distances = node->declare_or_get_parameter(
+    plugin_name_ + ".obstacle_distances", std::vector<double>{});
+  const auto obstacle_speeds = node->declare_or_get_parameter(
+    plugin_name_ + ".obstacle_speeds", std::vector<double>{});
+  if (obstacle_distances.size() != obstacle_speeds.size() ||
+    !std::is_sorted(obstacle_distances.begin(), obstacle_distances.end()))
+  {
+    throw std::runtime_error(
+            "obstacle_distances must be increasing, with one of obstacle_speeds for each");
+  }
+  params_.obstacle_table.distances.assign(obstacle_distances.begin(), obstacle_distances.end());
+  params_.obstacle_table.speeds.assign(obstacle_speeds.begin(), obstacle_speeds.end());
   params_.max_lateral_accel = node->declare_or_get_parameter(
     plugin_name_ + ".max_lateral_accel", 1.0);
   params_.steering_error_slowdown_start = node->declare_or_get_parameter(
@@ -196,8 +207,6 @@ void ParameterHandler::updateParametersCallback(
     } else if (param_type == ParameterType::PARAMETER_BOOL) {
       if (param_name == plugin_name_ + ".use_curvature_speed_scaling") {
         params_.use_curvature_speed_scaling = parameter.as_bool();
-      } else if (param_name == plugin_name_ + ".use_predictive_slowdown") {
-        params_.use_predictive_slowdown = parameter.as_bool();
       }
     } else if (param_type == ParameterType::PARAMETER_STRING) {
       if (param_name == plugin_name_ + ".base_frame") {

@@ -51,6 +51,10 @@ void StanleyController::configure(
   footprint_collision_checker_ = std::make_unique<
     nav2_costmap_2d::FootprintCollisionChecker<nav2_costmap_2d::Costmap2D *>>(
     costmap_ros_->getCostmap());
+  inflation_layer_ = nav2_costmap_2d::InflationLayerInterface::getInflationLayer(costmap_ros_);
+  if (!inflation_layer_) {
+    throw nav2_core::ControllerException("The local costmap needs an inflation layer");
+  }
 }
 
 void StanleyController::cleanup()
@@ -59,6 +63,7 @@ void StanleyController::cleanup()
   params_ = nullptr;
   viz_.reset();
   footprint_collision_checker_.reset();
+  inflation_layer_.reset();
   costmap_ros_.reset();
 }
 
@@ -86,13 +91,6 @@ geometry_msgs::msg::TwistStamped StanleyController::computeVelocityCommands(
   const geometry_msgs::msg::PoseStamped & /*global_goal*/)
 {
   std::lock_guard<std::mutex> param_lock(param_handler_->getMutex());
-  
-  // Note: I need to double check this... we probably shouldn't get paths of 1 :shug
-  if (path.poses.size() < 2)
-  {
-    throw nav2_core::InvalidPath("Path size of 1 is not supported");
-  }
-
   // note this should be moved out.... somewhere
   const auto steeringAngle = [this](const std::string & steering_frame) {
       const auto tf = transform_manager_->getLatestTransform(
@@ -110,18 +108,24 @@ geometry_msgs::msg::TwistStamped StanleyController::computeVelocityCommands(
 
   const VehicleState state{toPoseType(pose), toVelocityType(velocity), cur_steering_angle};
   const Path cur_path = toPathType(path);
-  const bool going_forward = determineTravelDirection(cur_path);
+  const bool going_forward = determineTravelDirection(state.pose, cur_path);
   const rclcpp::Time stamp(pose.header.stamp);
   const Command start = startingCommand(last_sent_, stamp, state, *params_);
 
-  const auto trajectory = predict(state, start, cur_path, going_forward, *params_);
+  const auto footprint = costmap_ros_->getRobotFootprint();
+  const ObstacleMap obstacles{
+    costmap_ros_->getCostmap(), footprintCenter(footprint),
+    costmap_ros_->getLayeredCostmap()->getInscribedRadius(),
+    inflation_layer_->getCostScalingFactor()};
+
+  const auto trajectory = planTrajectory(
+    state, start, cur_path, going_forward, *params_, obstacles);
   if (!trajectory) {
     throw nav2_core::NoValidControl(
       "robot is past the end of the path by more than max_dist_past_end");
   }
-  const auto footprint = costmap_ros_->getRobotFootprint();
   const std::optional<std::size_t> collision = findCollision(
-    trajectory->poses, *footprint_collision_checker_, footprint);
+    *trajectory, *footprint_collision_checker_, footprint);
 
   viz_->display(*trajectory, path.header.frame_id);
   viz_->display(*trajectory, footprint, path.header.frame_id, collision);
@@ -130,7 +134,7 @@ geometry_msgs::msg::TwistStamped StanleyController::computeVelocityCommands(
     throw nav2_core::NoValidControl("collision predicted");
   }
 
-  Velocity command = trajectory->velocities[0];
+  Velocity command = (*trajectory)[1].velocity;
   if (command.vx != 0.0f) {
     const float steering_angle = std::atan(command.vw * params_->wheelbase / command.vx);
     last_sent_ = SentCommand{{steering_angle, command.vx}, stamp};

@@ -18,6 +18,7 @@
 #include <limits>
 
 #include "angles/angles.h"
+#include "nav2_costmap_2d/cost_values.hpp"
 #include "nav2_stanley_controller/utils.hpp"
 
 namespace nav2_stanley_controller
@@ -33,7 +34,8 @@ Pose pointAlongPath(const Path & path, float along)
     const float len = std::hypot(sx, sy);
     if (len > 0.0f && along <= length + len) {
       const float t = std::max(0.0f, along - length) / len;
-      return {path[i].x + t * sx, path[i].y + t * sy, 0.0f};
+      const float turn = angles::shortest_angular_distance(path[i].yaw, path[i + 1].yaw);
+      return {path[i].x + t * sx, path[i].y + t * sy, path[i].yaw + t * turn};
     }
     length += len;
   }
@@ -61,7 +63,9 @@ float pathCurvature(const Path & path, float along, float length, float window)
 
 // The highest speed at each distance along the path that still lets the vehicle slow down, at
 // planned_decel, to what each part of the path further on allows
-SpeedProfile pathSpeedProfile(const Path & path, bool going_forward, const Parameters & params)
+SpeedProfile pathSpeedProfile(
+  const Path & path, bool going_forward, const Parameters & params,
+  const ObstacleMap & obstacles)
 {
   const float spacing = 0.1f;  // m between the points checked
   const float window = params.curvature_window;
@@ -90,18 +94,23 @@ SpeedProfile pathSpeedProfile(const Path & path, bool going_forward, const Param
     const float s = profile.distances[i];
     float limit = params.max_speed;
 
-    // cornering: v^2 * curvature is the lateral acceleration
-    const float curvature = std::abs(pathCurvature(path, s, length, window));
-    if (curvature > 0.0f) {
-      limit = std::min(
-        limit, std::sqrt(static_cast<float>(params.max_lateral_accel) / curvature));
+    if (params.use_curvature_speed_scaling) {
+      // cornering: v^2 * curvature is the lateral acceleration
+      const float curvature = std::abs(pathCurvature(path, s, length, window));
+      if (curvature > 0.0f) {
+        limit = std::min(
+          limit, std::sqrt(static_cast<float>(params.max_lateral_accel) / curvature));
+      }
+
+      // steering: the wheels have to turn as fast as the path asks them to
+      const float change = std::abs(steeringAt(s + 0.5f * window) - steeringAt(s - 0.5f * window));
+      if (change > 0.0f) {
+        limit = std::min(limit, static_cast<float>(params.max_angle_rate) * window / change);
+      }
     }
 
-    // steering: the wheels have to turn as fast as the path asks them to
-    const float change = std::abs(steeringAt(s + 0.5f * window) - steeringAt(s - 0.5f * window));
-    if (change > 0.0f) {
-      limit = std::min(limit, static_cast<float>(params.max_angle_rate) * window / change);
-    }
+    // obstacle slow down: slow down when the robot is near obstacles
+    limit = std::min(limit, obstacleSpeedLimit(pointAlongPath(path, s), obstacles, params));
 
     // braking
     limit = std::min(
@@ -111,6 +120,43 @@ SpeedProfile pathSpeedProfile(const Path & path, bool going_forward, const Param
     next = limit;
   }
   return profile;
+}
+
+float footprintCenter(const std::vector<geometry_msgs::msg::Point> & footprint)
+{
+  const auto [rear, front] = std::minmax_element(
+    footprint.begin(), footprint.end(),
+    [](const auto & a, const auto & b) {return a.x < b.x;});
+  return 0.5f * static_cast<float>(rear->x + front->x);
+}
+
+float obstacleSpeedLimit(
+  const Pose & pose, const ObstacleMap & obstacles, const Parameters & params)
+{
+  const float no_limit = params.max_speed;
+
+  unsigned int mx, my;
+  if (params.obstacle_table.distances.empty() ||
+    !obstacles.costmap->worldToMap(
+      pose.x + obstacles.center_offset * std::cos(pose.yaw),
+      pose.y + obstacles.center_offset * std::sin(pose.yaw), mx, my))
+  {
+    return no_limit;
+  }
+
+  const unsigned char cost = obstacles.costmap->getCost(mx, my);
+  if (cost == nav2_costmap_2d::FREE_SPACE || cost == nav2_costmap_2d::NO_INFORMATION) {
+    return no_limit;
+  }
+
+  // inflation inverse
+  const double distance = obstacles.inscribed_radius -
+    std::log(cost / (nav2_costmap_2d::INSCRIBED_INFLATED_OBSTACLE - 1.0)) /
+    obstacles.cost_scaling_factor;
+  if (distance >= params.obstacle_table.distances.back()) {
+    return no_limit;
+  }
+  return speedAt(params.obstacle_table, distance, no_limit);
 }
 
 // The speed a profile allows at a distance, its last one beyond where it ends
@@ -132,16 +178,24 @@ float speedAt(const SpeedProfile & profile, float distance, float otherwise)
   return profile.speeds[i - 1] + t * (profile.speeds[i] - profile.speeds[i - 1]);
 }
 
-Nearest nearestOnPath(const Pose & pose, const Path & path)
+Nearest nearestOnPath(const Pose & pose, const Path & path, bool going_forward)
 {
-  // todo: how do we handle a path with one pose??
-  // - there are a couple of options
-  // 1) don't pass a path of 1 point
-  // 2) use the goal orientation
-  // 3) fail
   // todo: we probably want to make sure the transformed path is finite?
 
   Nearest nearest;
+
+  // one point makes no segment, so its heading gives the direction of travel
+  if (path.size() == 1) {
+    const Pose & goal = path.front();
+    nearest.yaw = going_forward ? goal.yaw : angles::normalize_angle(goal.yaw + M_PIf);
+    const float ux = std::cos(nearest.yaw);
+    const float uy = std::sin(nearest.yaw);
+    const float past = ux * (pose.x - goal.x) + uy * (pose.y - goal.y);
+    nearest.cross_track = ux * (goal.y - pose.y) - uy * (goal.x - pose.x);
+    nearest.remaining = past < 0.0f ? std::hypot(goal.x - pose.x, goal.y - pose.y) : 0.0f;
+    nearest.distance_past_end = past;
+    return nearest;
+  }
 
   float best = std::numeric_limits<float>::max();
   float length = 0.0f;
@@ -162,9 +216,6 @@ Nearest nearestOnPath(const Pose & pose, const Path & path)
     const float dx = path[i].x + t * sx - pose.x;
     const float dy = path[i].y + t * sy - pose.y;
     float distance = std::hypot(dx, dy);
-
-    // note: interpolate angles along the line segment too?
-    // probably want to parameterize how we handle yaw in the path pose
 
     if (distance < best) {
       best = distance;
@@ -198,20 +249,18 @@ Nearest nearestOnPath(const Pose & pose, const Path & path)
   return nearest;
 }
 
-bool determineTravelDirection(const Path cur_path)
+bool determineTravelDirection(const Pose & robot, const Path & path)
 {
   // todo: this only works if the path has yaw associated with it
+  const Pose & from = path.size() > 1 ? path[0] : robot;
+  const Pose & to = path.size() > 1 ? path[1] : path[0];
 
-  // dot product to determine direction 
-  float sx = cur_path[1].x - cur_path[0].x;
-  float sy = cur_path[1].y - cur_path[0].y;
-
-  float d = sx * std::cos(cur_path[0].yaw) + sy * std::sin(cur_path[0].yaw);
-  return d >= 0.0f;
+  // dot product to determine direction
+  return (to.x - from.x) * std::cos(from.yaw) + (to.y - from.y) * std::sin(from.yaw) >= 0.0f;
 }
 
 // ai generated: I am not sure how we are going to get the steering angle for different vechicles...
-// Should probably be a interface func
+// Should probably be a interface func??
 
 // Angle of the imaginary wheel at the center of an Ackermann front axle,
 // from cot(center) = (cot(left) + cot(right)) / 2

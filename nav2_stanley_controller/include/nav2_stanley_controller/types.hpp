@@ -23,6 +23,7 @@
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "geometry_msgs/msg/twist_stamped.hpp"
+#include "nav2_costmap_2d/costmap_2d.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "rclcpp/time.hpp"
@@ -86,15 +87,14 @@ inline geometry_msgs::msg::TwistStamped fromVelocityType(Velocity & vel)
   return twist;
 }
 
-// What the vehicle is doing
 struct VehicleState
 {
   Pose pose;
   Velocity velocity;
   float steering_angle{0.0f};    // rad
+  float steering_error{0.0f};    // rad the wheels were off when this step was commanded
 };
 
-// What the vehicle was told to do
 struct Command
 {
   float steering_angle{0.0f};    // rad
@@ -107,12 +107,6 @@ struct SentCommand
   rclcpp::Time stamp;
 };
 
-struct Steering
-{
-  float angle{0.0f};    // the wheel angle to command, rad
-  float error{0.0f};    // how far the wheels are from where they should be, rad
-};
-
 struct Nearest
 {
   float yaw{0.0f};
@@ -122,18 +116,13 @@ struct Nearest
   std::optional<float> distance_past_end;
 };
 
-struct VelocityCommand
+// What it takes to read the distance to an obstacle from the costmap
+struct ObstacleMap
 {
-  Velocity vel;
-  float steering_angle{0.0f};    // the wheel angle commanded, rad
-  float steering_error{0.0f};    // how far the wheels were from where they should be, rad
-
-  static VelocityCommand success(Velocity & vel)
-  {
-    VelocityCommand vel_cmd;
-    vel_cmd.vel = vel;
-    return vel_cmd;
-  }
+  const nav2_costmap_2d::Costmap2D * costmap;
+  float center_offset;    // m from base_link forward to the center of the robot
+  double inscribed_radius;    // m, where the inflation starts to fall off
+  double cost_scaling_factor;    // of the inflation layer
 };
 
 // The highest speed to drive at each distance from the robot, distances increasing
@@ -143,13 +132,8 @@ struct SpeedProfile
   std::vector<float> speeds;
 };
 
-struct Trajectory
-{
-  std::vector<Pose> poses;
-  std::vector<Velocity> velocities;
-  std::vector<float> steering_angles;    // wheel angle commanded at each step, rad
-  std::vector<float> steering_errors;    // how far the wheels were off at each step, rad
-};
+// The state now, followed by one for each period predicted
+using Trajectory = std::vector<VehicleState>;
 
 }  // namespace nav2_stanley_controller
 

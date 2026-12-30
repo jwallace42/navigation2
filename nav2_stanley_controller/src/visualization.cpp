@@ -28,8 +28,9 @@ nav_msgs::msg::Path fromTrajectoryType(
 {
   nav_msgs::msg::Path path;
   path.header = header;
-  path.poses.reserve(trajectory.poses.size());
-  for (const auto & pose : trajectory.poses) {
+  path.poses.reserve(trajectory.size());
+  for (const auto & state : trajectory) {
+    const Pose & pose = state.pose;
     geometry_msgs::msg::PoseStamped pose_stamped;
     pose_stamped.header = header;
     pose_stamped.pose.position.x = pose.x;
@@ -55,9 +56,10 @@ visualization_msgs::msg::Marker toFootprintMarker(
   marker.color.r = 1.0;
   marker.color.g = 0.55;
   marker.color.a = 0.5;
-  marker.points.reserve(2 * footprint.size() * trajectory.poses.size());
+  marker.points.reserve(2 * footprint.size() * trajectory.size());
 
-  for (const auto & pose : trajectory.poses) {
+  for (const auto & state : trajectory) {
+    const Pose & pose = state.pose;
     const double cos_yaw = std::cos(pose.yaw);
     const double sin_yaw = std::sin(pose.yaw);
     const auto toPathFrame = [&](const geometry_msgs::msg::Point & point) {
@@ -97,7 +99,7 @@ visualization_msgs::msg::Marker toCollisionMarker(
   marker.color.r = 1.0;
   marker.color.a = 0.6;
 
-  const auto & pose = trajectory.poses[*collision];
+  const auto & pose = trajectory[*collision].pose;
   const double cos_yaw = std::cos(pose.yaw);
   const double sin_yaw = std::sin(pose.yaw);
   const auto toPathFrame = [&](const geometry_msgs::msg::Point & point) {

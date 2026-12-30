@@ -31,14 +31,24 @@ float pathCurvature(const Path & path, float along, float length, float window);
 
 // The highest speed at each distance along the path that still lets the vehicle slow down, at
 // planned_decel, to what each part of the path further on allows
-SpeedProfile pathSpeedProfile(const Path & path, bool going_forward, const Parameters & params);
+SpeedProfile pathSpeedProfile(
+  const Path & path, bool going_forward, const Parameters & params,
+  const ObstacleMap & obstacles);
+
+// How far the center of the footprint is ahead of base_link
+float footprintCenter(const std::vector<geometry_msgs::msg::Point> & footprint);
+
+// The highest speed to drive at a pose, from the cost at the center of the robot
+float obstacleSpeedLimit(
+  const Pose & pose, const ObstacleMap & obstacles, const Parameters & params);
 
 // The speed a profile allows at a distance, its last one beyond where it ends
 float speedAt(const SpeedProfile & profile, float distance, float otherwise);
 
-Nearest nearestOnPath(const Pose & pose, const Path & path);
+Nearest nearestOnPath(const Pose & pose, const Path & path, bool going_forward);
 
-bool determineTravelDirection(const Path cur_path);
+// Forward if the path leads ahead. A path of one point is judged from where the robot is
+bool determineTravelDirection(const Pose & robot, const Path & path);
 
 // ai generated: I am not sure how we are going to get the steering angle for different vechicles...
 // Should probably be a interface func

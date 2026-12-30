@@ -38,7 +38,8 @@ float computeSteeringAngle(
   const Parameters & params)
 {
   // the rear axle does not steer, so reversing needs its own gains
-  const double crosstrack_gain = going_forward ? params.crosstrack_gain : params.crosstrack_gain_reverse;
+  const double crosstrack_gain =
+    going_forward ? params.crosstrack_gain : params.crosstrack_gain_reverse;
   const double heading_gain = going_forward ? params.heading_gain : params.heading_gain_reverse;
 
   const double heading_term =
@@ -135,23 +136,27 @@ float previewCurvature(
     path, std::min(nearest.along + preview, path_length), path_length, params.curvature_window);
 }
 
-Steering limitSteering(
+float steeringError(float desired_angle, float measured_angle, const Parameters & params)
+{
+  // Measured before the rate limit, which would hide the error, and within the angle the wheels
+  // can reach, so that it can close.
+  const float max_angle = params.max_steering_angle;
+  return std::abs(std::clamp(desired_angle, -max_angle, max_angle) - measured_angle);
+}
+
+float limitSteering(
   float desired_angle, float measured_angle, float last_angle, const Parameters & params)
 {
-  // How far the wheels are from where they should be. Measured before the rate limit, which would
-  // hide the error, and within the angle the wheels can reach, so that it can close.
-  const float max_angle = params.max_steering_angle;
-  const float error = std::abs(std::clamp(desired_angle, -max_angle, max_angle) - measured_angle);
   const float limited = applySteeringAngleConstraints(desired_angle, last_angle, params);
   // but never far ahead of the wheels, in case they are slow or stuck
   const float max_lead = params.max_steering_lead;
-  return {std::clamp(limited, measured_angle - max_lead, measured_angle + max_lead), error};
+  return std::clamp(limited, measured_angle - max_lead, measured_angle + max_lead);
 }
 
-std::optional<VelocityCommand> computeCommand(
+std::optional<VehicleState> computeNextState(
   const VehicleState & state, const Command & last, const Path & cur_path,
   const SpeedProfile & path_profile, bool going_forward, const Parameters & params,
-  std::optional<float> speed_cap)
+  float speed_cap)
 {
   const Pose & cur_pose = state.pose;
   const Velocity & vel = state.velocity;
@@ -161,109 +166,96 @@ std::optional<VelocityCommand> computeCommand(
   // 2. front axle has the steering angle
 
   Pose ref;
-  if (going_forward)
-  {
+  if (going_forward) {
     ref.x = static_cast<float>(cur_pose.x + std::cos(cur_pose.yaw) * params.wheelbase);
     ref.y = static_cast<float>(cur_pose.y + std::sin(cur_pose.yaw) * params.wheelbase);
     ref.yaw = cur_pose.yaw;
-  } else 
-  {
+  } else {
     ref = cur_pose;
     // swap the direction of the angle
     ref.yaw = angles::normalize_angle(ref.yaw + M_PIf);
   }
 
-  Nearest nearest = nearestOnPath(ref, cur_path);
+  Nearest nearest = nearestOnPath(ref, cur_path, going_forward);
 
   // only the reverse feedforward uses the curvature
   const float curvature = going_forward ?
     0.0f : previewCurvature(cur_path, nearest, vel.vx, params);
-  const Steering steering = limitSteering(
-    computeSteeringAngle(ref, vel, nearest, curvature, going_forward, params),
-    state.steering_angle, last.steering_angle, params);
+  const float desired_angle =
+    computeSteeringAngle(ref, vel, nearest, curvature, going_forward, params);
 
-  float speed_limit = speedAt(path_profile, nearest.along, params.max_speed);
+  VehicleState next = state;
+  next.steering_error = steeringError(desired_angle, state.steering_angle, params);
+  next.steering_angle = limitSteering(
+    desired_angle, state.steering_angle, last.steering_angle, params);
 
-  speed_limit = std::min(speed_limit, speed_cap ? *speed_cap :
-      steeringErrorSpeedLimit(steering.error, params));
+  const float speed_limit =
+    std::min(speedAt(path_profile, nearest.along, params.max_speed), speed_cap);
 
-  Velocity cmd;
-  nearest = nearestOnPath(cur_pose, cur_path);
+  nearest = nearestOnPath(cur_pose, cur_path, going_forward);
   if (nearest.distance_past_end > params.max_dist_past_end) {
     return std::nullopt;
   }
 
+  Velocity & cmd = next.velocity;
+  cmd = Velocity{};
   cmd.vx = applySpeedConstraints(
     speed_limit, nearest.remaining, last.speed, going_forward, params);
-  cmd.vw = static_cast<float>(cmd.vx * std::tan(steering.angle) / params.wheelbase);
-  VelocityCommand command = VelocityCommand::success(cmd);
-  command.steering_angle = steering.angle;
-  command.steering_error = steering.error;
-  return command;
+  cmd.vw = static_cast<float>(cmd.vx * std::tan(next.steering_angle) / params.wheelbase);
+
+  const float dt = params.period;
+  Pose & pose = next.pose;
+  pose.x += (cmd.vx * std::cos(pose.yaw) - cmd.vy * std::sin(pose.yaw)) * dt;
+  pose.y += (cmd.vx * std::sin(pose.yaw) + cmd.vy * std::cos(pose.yaw)) * dt;
+  pose.yaw = angles::normalize_angle(pose.yaw + cmd.vw * dt);
+  return next;
 }
 
-std::optional<Trajectory> computeTrajectory(
+std::optional<Trajectory> rollout(
   VehicleState state, Command last, const Path & path, const SpeedProfile & path_profile,
-  bool going_forward, const Parameters & params, const std::optional<SpeedProfile> & prediction_profile)
+  bool going_forward, const Parameters & params, const SpeedProfile & trajectory_profile)
 {
   const float dt = params.period;
   float distance = 0.0f;
   const int steps = std::max(1L, std::lround(params.lookahead_time / dt));
 
   Trajectory trajectory;
-  trajectory.poses.reserve(steps + 1);
-  trajectory.velocities.reserve(steps);
-  trajectory.steering_angles.reserve(steps);
-  trajectory.steering_errors.reserve(steps);
-  trajectory.poses.push_back(state.pose);
+  trajectory.reserve(steps + 1);
+  trajectory.push_back(state);
 
   for (int i = 0; i < steps; i++) {
-    std::optional<float> speed_cap;
-    if (prediction_profile) {
-      speed_cap = speedAt(*prediction_profile, distance, params.max_speed);
-    }
-    const auto cmd = computeCommand(
-      state, last, path, path_profile, going_forward, params, speed_cap);
-    if (!cmd) {
+    const float t_speed_cap = speedAt(trajectory_profile, distance, params.max_speed);
+    const auto next = computeNextState(
+      state, last, path, path_profile, going_forward, params, t_speed_cap);
+    if (!next) {
       return std::nullopt;
     }
-    trajectory.steering_angles.push_back(cmd->steering_angle);
-    trajectory.steering_errors.push_back(cmd->steering_error);
-    distance += std::abs(cmd->vel.vx) * dt;
+    state = *next;
+    last = {state.steering_angle, state.velocity.vx};
+    distance += std::abs(state.velocity.vx) * dt;
 
-    state.steering_angle = cmd->steering_angle;
-    state.velocity = cmd->vel;
-
-    last.steering_angle = state.steering_angle;
-    last.speed = state.velocity.vx;
-
-    Pose & pose = state.pose;
-    const Velocity & vel = state.velocity;
-    pose.x += (vel.vx * std::cos(pose.yaw) - vel.vy * std::sin(pose.yaw)) * dt;
-    pose.y += (vel.vx * std::sin(pose.yaw) + vel.vy * std::cos(pose.yaw)) * dt;
-    pose.yaw = angles::normalize_angle(pose.yaw + vel.vw * dt);
-    trajectory.poses.push_back(pose);
-    trajectory.velocities.push_back(vel);
+    trajectory.push_back(state);
 
     // nothing to predict beyond the end of the path
-    if (nearestOnPath(state.pose, path).remaining <= 0.0f) {
+    if (nearestOnPath(state.pose, path, going_forward).remaining <= 0.0f) {
       break;
     }
   }
   return trajectory;
 }
 
-SpeedProfile computeSpeedProfile(const Trajectory & trajectory, const Parameters & params)
+SpeedProfile trajectorySpeedProfile(const Trajectory & trajectory, const Parameters & params)
 {
   const float dt = params.period;
   float distance = 0.0f;
   SpeedProfile profile;
   std::vector<float> curvatures;
-  for (std::size_t i = 0; i < trajectory.velocities.size(); i++) {
+  // the first state is the present one, the steps predicted follow it
+  for (std::size_t i = 1; i < trajectory.size(); i++) {
     // what this step calls for: the steering error, and the lateral acceleration of its turn
-    const float curvature = std::abs(std::tan(trajectory.steering_angles[i])) /
+    const float curvature = std::abs(std::tan(trajectory[i].steering_angle)) /
       static_cast<float>(params.wheelbase);
-    float limit = steeringErrorSpeedLimit(trajectory.steering_errors[i], params);
+    float limit = steeringErrorSpeedLimit(trajectory[i].steering_error, params);
     if (curvature > 0.0f) {
       limit = std::min(
         limit, std::sqrt(static_cast<float>(params.max_lateral_accel) / curvature));
@@ -271,43 +263,35 @@ SpeedProfile computeSpeedProfile(const Trajectory & trajectory, const Parameters
     profile.distances.push_back(distance);
     profile.speeds.push_back(std::max(limit, static_cast<float>(params.min_speed)));
     curvatures.push_back(curvature);
-    distance += std::abs(trajectory.velocities[i].vx) * dt;
+    distance += std::abs(trajectory[i].velocity.vx) * dt;
   }
   planBraking(profile, curvatures, params);
   return profile;
 }
 
-std::optional<Trajectory> predict(
+std::optional<Trajectory> planTrajectory(
   const VehicleState & state, const Command & last, const Path & path, bool going_forward,
-  const Parameters & params)
+  const Parameters & params, const ObstacleMap & obstacles)
 {
-  // the path does not change, so its limits are worked out once. Empty is no limit.
-  const SpeedProfile path_profile = params.use_curvature_speed_scaling ?
-    pathSpeedProfile(path, going_forward, params) : SpeedProfile{};
+  const SpeedProfile path_profile = pathSpeedProfile(path, going_forward, params, obstacles);
 
-  if (!params.use_predictive_slowdown) {
-    return computeTrajectory(
-      state, last, path, path_profile, going_forward, params, std::nullopt);
-  }
-
-  // roll out once to compute a prediction profile, then roll out again using it to get the adjusted
-  // trajectory. The first rollout has an empty profile, so it does not slow for steering error.
-  const std::optional<SpeedProfile> unlimited{std::in_place};
-  const auto first = computeTrajectory(
+  const SpeedProfile unlimited;
+  const auto initial_rollout = rollout(
     state, last, path, path_profile, going_forward, params, unlimited);
-  if (!first) {
+  if (!initial_rollout) {
     return std::nullopt;
   }
-  const std::optional<SpeedProfile> prediction_profile = computeSpeedProfile(*first, params);
-  return computeTrajectory(state, last, path, path_profile, going_forward, params, prediction_profile);
+  const SpeedProfile trajectory_profile = trajectorySpeedProfile(*initial_rollout, params);
+  return rollout(state, last, path, path_profile, going_forward, params,
+      trajectory_profile);
 }
 
 std::optional<std::size_t> findCollision(
-  const std::vector<Pose> & poses, CollisionChecker & checker,
+  const Trajectory & trajectory, CollisionChecker & checker,
   const std::vector<geometry_msgs::msg::Point> & footprint)
 {
-  for (std::size_t i = 0; i < poses.size(); i++) {
-    const auto & pose = poses[i];
+  for (std::size_t i = 0; i < trajectory.size(); i++) {
+    const auto & pose = trajectory[i].pose;
     const double cost = checker.footprintCostAtPose(
         pose.x, pose.y, pose.yaw, footprint);
     if (cost >= static_cast<double>(nav2_costmap_2d::LETHAL_OBSTACLE)) {

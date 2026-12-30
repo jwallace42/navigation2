@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "nav2_ros_common/lifecycle_node.hpp"
+#include "nav2_stanley_controller/types.hpp"
 #include "nav2_util/parameter_handler.hpp"
 
 namespace nav2_stanley_controller
@@ -36,6 +37,7 @@ struct Parameters
   double curvature_window;    // m of path over which the curvature is measured
   bool use_curvature_speed_scaling;    // slow down for the curves ahead
   double max_lateral_accel;    // m/s^2, limits the speed in curves
+  SpeedProfile obstacle_table;     // speed allowed by distance from the center, empty is off
   double steering_error_slowdown_start;    // rad of steering error where slowing down begins
   double steering_error_slowdown_end;    // rad of steering error where min_speed is reached
   double max_speed;    // m/s
@@ -43,7 +45,6 @@ struct Parameters
   double max_accel;    // m/s^2, how fast the controller lets the speed command rise
   double max_decel;    // m/s^2, how fast it lets it fall
   double max_total_accel;    // m/s^2, braking and cornering together, 0 is no limit
-  bool use_predictive_slowdown;    // slow for the steering errors the prediction expects
   double planned_decel;    // m/s^2, the braking assumed when slowing down ahead of time
   double max_steering_angle;    // rad
   double max_angle_rate;    // rad/s, how fast the controller lets the steering angle move
