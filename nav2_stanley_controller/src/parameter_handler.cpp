@@ -86,8 +86,6 @@ ParameterHandler::ParameterHandler(
     plugin_name_ + ".max_steering_lead", 0.2);
   params_.period = node->declare_or_get_parameter(
     plugin_name_ + ".period", 0.05);
-  params_.max_cross_track_error = node->declare_or_get_parameter(
-    plugin_name_ + ".max_cross_track_error", 0.5);
   params_.max_dist_past_end = node->declare_or_get_parameter(
     plugin_name_ + ".max_dist_past_end", 0.25);
   params_.lookahead_time = node->declare_or_get_parameter(
@@ -119,8 +117,7 @@ rcl_interfaces::msg::SetParametersResult ParameterHandler::validateParameterUpda
         param_name == plugin_name_ + ".wheelbase" || param_name == plugin_name_ + ".period" ||
         param_name == plugin_name_ + ".max_decel" ||
         param_name == plugin_name_ + ".planned_decel" ||
-        param_name == plugin_name_ + ".max_lateral_accel" ||
-        param_name == plugin_name_ + ".max_cross_track_error";
+        param_name == plugin_name_ + ".max_lateral_accel";
       if (!std::isfinite(value) || value < 0.0) {
         result.reason = param_name + " must be finite and >= 0";
       } else if (value == 0.0 && must_be_positive) {
@@ -197,8 +194,6 @@ void ParameterHandler::updateParametersCallback(
         params_.max_steering_lead = parameter.as_double();
       } else if (param_name == plugin_name_ + ".period") {
         params_.period = parameter.as_double();
-      } else if (param_name == plugin_name_ + ".max_cross_track_error") {
-        params_.max_cross_track_error = parameter.as_double();
       } else if (param_name == plugin_name_ + ".max_dist_past_end") {
         params_.max_dist_past_end = parameter.as_double();
       } else if (param_name == plugin_name_ + ".lookahead_time") {

@@ -51,7 +51,6 @@ struct Parameters
   double max_angle_rate;    // rad/s, how fast the controller lets the steering angle move
   double max_steering_lead;    // rad, how far the command may run ahead of the wheels
   double period;    // s between runs, so how far the angle may move per run
-  double max_cross_track_error;    // m, from the front axle to the path, before failing
   double max_dist_past_end;    // m, how far the robot may overshoot the path before failing
   double lookahead_time;    // s, how far ahead to simulate the trajectory
   double wheelbase;    // rear axle to front axle, m
